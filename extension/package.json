@@ -1,0 +1,13 @@
+{
+  "name": "ward-extension",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "tsc -p .",
+    "watch": "tsc -p . --watch"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.0",
+    "typescript": "^5.9.0"
+  }
+}

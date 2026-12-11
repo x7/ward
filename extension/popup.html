@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span class="brand">Ward</span>
+    <span id="status" class="status"></span>
+  </header>
+
+  <div id="notice" class="notice" hidden></div>
+
+  <div id="save" class="save" hidden>
+    <div class="save-text">
+      <strong id="save-title"></strong>
+      <span id="save-user"></span>
+    </div>
+    <div class="save-actions">
+      <button id="save-no" class="btn">Not now</button>
+      <button id="save-yes" class="btn primary">Save</button>
+    </div>
+  </div>
+
+  <main id="main" hidden>
+    <div class="search">
+      <input id="q" type="text" placeholder="Search all logins" autocomplete="off" spellcheck="false">
+    </div>
+    <h2 id="list-title"></h2>
+    <ul id="list"></ul>
+    <p id="empty" class="empty" hidden></p>
+  </main>
+
+  <footer id="footer" hidden>
+    <button id="gen" class="btn wide">Generate a password</button>
+    <div id="gen-out" class="gen" hidden></div>
+  </footer>
+
+  <script src="dist/popup.js" type="module"></script>
+</body>
+</html>

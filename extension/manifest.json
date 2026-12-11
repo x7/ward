@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "Ward",
+  "version": "0.1.0",
+  "description": "Fill and save passwords from the Ward desktop app.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoxf21AjcicPViiCEWTdQs0HVdhyqYhOENL1pYyNUhx1H3OtDIORCTKSoWqVnzfG4bS+5joaQc46utE1UzUE2rb5w4ez0DUy4uBInyeWpQ6ATKBJmc3R5tJ07Pccoo27V3ODMCdeDL0It9jRShcbFgbuW6eJb4MpXlWfjGBxtGPT/0S+7exkn5EsnjQq02cTuOQGlUHhhUKEyWW4puBFHGqO3jnC3mmiro0ZXSbN3v8sO2xtaAT08o6HN0ubjCTdpjAbOOyd4NiIRvAklL4JSPGg7jcg7RZezVAq+WLCF4hoynJjmtRa7NAcU7GLHdCyhXagahaQV9CPP2fglQsT3CQIDAQAB",
+  "permissions": ["nativeMessaging", "activeTab", "storage", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "dist/background.js",
+    "scripts": ["dist/background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["dist/content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "commands": {
+    "fill-login": {
+      "suggested_key": { "default": "Ctrl+Shift+L", "mac": "Command+Shift+L" },
+      "description": "Fill the login for this site"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": { "id": "ward@x7.dev", "strict_min_version": "128.0" }
+  }
+}
