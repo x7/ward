@@ -282,7 +282,7 @@ func (u *UI) trackActivity(gtx C) {
 	event.Op(gtx.Ops, &u.activity)
 
 	for {
-		_, ok := gtx.Event(pointer.Filter{Target: &u.activity, Kinds: pointer.Move | pointer.Press})
+		_, ok := gtx.Event(pointer.Filter{Target: &u.activity, Kinds: pointer.Move | pointer.Press}, key.Filter{Optional: key.ModShift})
 		if !ok {
 			return
 		}
