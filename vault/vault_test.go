@@ -172,3 +172,39 @@ func TestAnalyze(t *testing.T) {
 		t.Fatalf("%d weak %d reused %d old %d total", len(rep.Weak), len(rep.Reused), len(rep.Old), rep.Count())
 	}
 }
+
+func TestSaveKeepsChangesFromAnotherProcess(t *testing.T) {
+	app, path := newTestVault(t)
+	gone := NewItem(KindLogin)
+	if err := app.Put(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	cli, err := Unlock(path, "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	imported := NewItem(KindLogin)
+	imported.Title = "Imported"
+	if err := cli.AddMany([]*Item{imported}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := app.Purge(gone.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := Unlock(path, "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if again.Get(imported.ID) == nil {
+		t.Fatal("item added by the CLI was overwritten by the app")
+	}
+
+	if again.Get(gone.ID) != nil {
+		t.Fatal("purged item came back from disk")
+	}
+}

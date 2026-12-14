@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -442,6 +443,8 @@ func (v *Vault) save() error {
 		return ErrLocked
 	}
 
+	v.mergeDisk()
+
 	plain, err := json.Marshal(v.meta)
 	if err != nil {
 		return err
@@ -459,6 +462,44 @@ func (v *Vault) save() error {
 	}
 
 	return writeAtomic(v.path, raw)
+}
+
+func (v *Vault) mergeDisk() {
+	raw, err := os.ReadFile(v.path)
+	if err != nil {
+		return
+	}
+
+	var f file
+	if json.Unmarshal(raw, &f) != nil || !bytes.Equal(f.Key, v.f.Key) {
+		return
+	}
+
+	for _, rec := range f.Records {
+		v.mergeRecord(rec)
+	}
+}
+
+func (v *Vault) mergeRecord(rec *Record) {
+	cur := v.records[rec.ID]
+	if cur != nil && cur.Updated >= rec.Updated {
+		return
+	}
+
+	if rec.Deleted {
+		delete(v.items, rec.ID)
+		v.setRecord(rec)
+
+		return
+	}
+
+	it, err := v.openRecord(rec)
+	if err != nil {
+		return
+	}
+
+	v.items[rec.ID] = it
+	v.setRecord(rec)
 }
 
 func writeAtomic(path string, data []byte) error {
