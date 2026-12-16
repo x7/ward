@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 func Import(data []byte) ([]*Item, string, error) {
@@ -92,17 +94,34 @@ type bwItem struct {
 		Code     string `json:"code"`
 	} `json:"card"`
 	Identity *struct {
+		Title    string `json:"title"`
 		First    string `json:"firstName"`
+		Middle   string `json:"middleName"`
 		Last     string `json:"lastName"`
 		Email    string `json:"email"`
 		Phone    string `json:"phone"`
 		Address1 string `json:"address1"`
+		Address2 string `json:"address2"`
+		Address3 string `json:"address3"`
 		City     string `json:"city"`
 		State    string `json:"state"`
 		Postal   string `json:"postalCode"`
 		Country  string `json:"country"`
+		Company  string `json:"company"`
+		Username string `json:"username"`
+		SSN      string `json:"ssn"`
+		Passport string `json:"passportNumber"`
+		License  string `json:"licenseNumber"`
 	} `json:"identity"`
-	Fields []struct {
+	SSHKey *struct {
+		Private     string `json:"privateKey"`
+		Public      string `json:"publicKey"`
+		Fingerprint string `json:"keyFingerprint"`
+	} `json:"sshKey"`
+	BankAccount    map[string]any `json:"bankAccount"`
+	DriversLicense map[string]any `json:"driversLicense"`
+	Passport       map[string]any `json:"passport"`
+	Fields         []struct {
 		Name  string `json:"name"`
 		Value string `json:"value"`
 		Type  int    `json:"type"`
@@ -143,13 +162,66 @@ func (b bwItem) toItem() *Item {
 
 	if b.Identity != nil {
 		id := b.Identity
-		it.Set("name", strings.TrimSpace(id.First+" "+id.Last))
+		it.Set("name", joinNonEmpty(" ", id.First, id.Middle, id.Last))
 		it.Set("email", id.Email)
 		it.Set("phone", id.Phone)
-		it.Set("address", joinNonEmpty("\n", id.Address1, joinNonEmpty(" ", id.City, id.State, id.Postal), id.Country))
+		it.Set("address", joinNonEmpty("\n", id.Address1, id.Address2, id.Address3, joinNonEmpty(" ", id.City, id.State, id.Postal), id.Country))
+		it.addCustom("Title", id.Title, false)
+		it.addCustom("Company", id.Company, false)
+		it.addCustom("Username", id.Username, false)
+		it.addCustom("Social security number", id.SSN, true)
+		it.addCustom("Passport number", id.Passport, true)
+		it.addCustom("License number", id.License, true)
+	}
+
+	if b.SSHKey != nil {
+		it.Notes = joinNonEmpty("\n\n", b.Notes, b.SSHKey.Private)
+		it.addCustom("Public key", b.SSHKey.Public, false)
+		it.addCustom("Fingerprint", b.SSHKey.Fingerprint, false)
+	}
+
+	for _, vals := range []map[string]any{b.BankAccount, b.DriversLicense, b.Passport} {
+		it.addBitwardenFields(vals)
 	}
 
 	return it
+}
+
+func (it *Item) addCustom(name, value string, hidden bool) {
+	if value == "" {
+		return
+	}
+
+	it.Custom = append(it.Custom, Custom{Name: name, Value: value, Hidden: hidden})
+}
+
+func (it *Item) addBitwardenFields(vals map[string]any) {
+	for _, key := range slices.Sorted(maps.Keys(vals)) {
+		value, _ := vals[key].(string)
+		hidden := strings.HasSuffix(key, "Number") || key == "pin" || key == "iban"
+		it.addCustom(fieldLabel(key), value, hidden)
+	}
+}
+
+var bwLabels = map[string]string{"pin": "PIN", "iban": "IBAN", "swiftCode": "SWIFT code"}
+
+func fieldLabel(key string) string {
+	if label := bwLabels[key]; label != "" || key == "" {
+		return label
+	}
+
+	var b strings.Builder
+	for _, r := range key {
+		if unicode.IsUpper(r) {
+			b.WriteByte(' ')
+		}
+
+		b.WriteRune(unicode.ToLower(r))
+	}
+
+	label := b.String()
+
+	return strings.ToUpper(label[:1]) + label[1:]
 }
 
 func formatExpiry(month, year string) string {

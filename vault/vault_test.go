@@ -3,6 +3,7 @@ package vault
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -154,6 +155,39 @@ func TestImportBitwarden(t *testing.T) {
 
 	if items[1].Get("expiry") != "03/29" || items[1].Subtitle() != "Visa •••• 1111" {
 		t.Fatalf("card = %+v", items[1].Fields)
+	}
+}
+
+func TestImportBitwardenKeepsEverything(t *testing.T) {
+	data := `{"encrypted":false,"items":[
+		{"type":5,"name":"Server","notes":"prod box","sshKey":{"privateKey":"-----BEGIN KEY-----\nabc\n-----END KEY-----","publicKey":"ssh-ed25519 AAA","keyFingerprint":"SHA256:xyz"}},
+		{"type":4,"name":"Me","identity":{"firstName":"Ann","middleName":"B","lastName":"Lee","address1":"1 Road","address2":"Flat 2","company":"Acme","ssn":"123","passportNumber":"P9","licenseNumber":null}},
+		{"type":6,"name":"Bank","bankAccount":{"bankName":"Big Bank","accountNumber":"555","pin":"42","iban":null}},
+		{"type":8,"name":"Passport","passport":{"surname":"Lee","passportNumber":"P9"}}
+	]}`
+	items, _, err := Import([]byte(data))
+	if err != nil || len(items) != 4 {
+		t.Fatalf("%v %d", err, len(items))
+	}
+
+	if items[0].Notes != "prod box\n\n-----BEGIN KEY-----\nabc\n-----END KEY-----" {
+		t.Errorf("ssh notes = %q", items[0].Notes)
+	}
+
+	if items[1].Get("name") != "Ann B Lee" || items[1].Get("address") != "1 Road\nFlat 2" {
+		t.Errorf("identity = %+v", items[1].Fields)
+	}
+
+	want := [][]Custom{
+		{{Name: "Public key", Value: "ssh-ed25519 AAA"}, {Name: "Fingerprint", Value: "SHA256:xyz"}},
+		{{Name: "Company", Value: "Acme"}, {Name: "Social security number", Value: "123", Hidden: true}, {Name: "Passport number", Value: "P9", Hidden: true}},
+		{{Name: "Account number", Value: "555", Hidden: true}, {Name: "Bank name", Value: "Big Bank"}, {Name: "PIN", Value: "42", Hidden: true}},
+		{{Name: "Passport number", Value: "P9", Hidden: true}, {Name: "Surname", Value: "Lee"}},
+	}
+	for i, w := range want {
+		if !slices.Equal(items[i].Custom, w) {
+			t.Errorf("%s custom = %+v", items[i].Title, items[i].Custom)
+		}
 	}
 }
 
