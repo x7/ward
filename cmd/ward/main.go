@@ -37,6 +37,8 @@ func main() {
 		os.Exit(cli.Run(home, os.Args[1:]))
 	}
 
+	dropOwnConsole()
+
 	go func() {
 		if err := ui.Run(home); err != nil {
 			fmt.Fprintln(os.Stderr, err)

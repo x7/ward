@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -222,31 +221,19 @@ func (s *settingsModal) updateData(gtx C) {
 }
 
 func (s *settingsModal) pickFile() {
-	tools := [][]string{
-		{"zenity", "--file-selection", "--title=Choose an export file", "--file-filter=*.json *.csv"},
-		{"kdialog", "--getopenfilename", ".", "*.json *.csv"},
-	}
-
-	for _, t := range tools {
-		if _, err := exec.LookPath(t[0]); err == nil {
-			s.runPicker(t)
-			return
-		}
-	}
-
-	s.dataMsg, s.dataErr = "No file picker found, type the path instead.", true
-}
-
-func (s *settingsModal) runPicker(cmd []string) {
-	u := s.u
 	var path string
-	u.async(func() error {
-		out, err := exec.Command(cmd[0], cmd[1:]...).Output()
-		path = strings.TrimSpace(string(out))
+	s.u.async(func() error {
+		var err error
+		path, err = chooseFile()
 
 		return err
 	}, func(err error) {
-		if err == nil && path != "" {
+		if err != nil {
+			s.dataMsg, s.dataErr = err.Error(), true
+			return
+		}
+
+		if path != "" {
 			s.path.SetText(path)
 		}
 	})

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ward
+Comment=Password manager
+Exec=ward
+Icon=ward
+Terminal=false
+Categories=Utility;Security;

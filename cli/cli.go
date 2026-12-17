@@ -5,11 +5,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -33,6 +30,8 @@ Commands:
   browser-setup            connect the browser extension to this install
   help                     show this help
 `
+
+var errNoTerminal = errors.New("need a terminal to ask for the master password")
 
 type cmdFunc func(home string, args []string) error
 
@@ -82,16 +81,7 @@ func open(home string) (*vault.Vault, error) {
 		return nil, errors.New("no vault yet, run ward without arguments to set one up")
 	}
 
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
-	if err != nil {
-		return nil, errors.New("need a terminal to ask for the master password")
-	}
-
-	defer tty.Close()
-
-	fmt.Fprint(tty, "Master password: ")
-	pw, err := term.ReadPassword(int(tty.Fd()))
-	fmt.Fprintln(tty)
+	pw, err := askPassword()
 	if err != nil {
 		return nil, err
 	}
@@ -100,6 +90,28 @@ func open(home string) (*vault.Vault, error) {
 	vault.Wipe(pw)
 
 	return v, err
+}
+
+func askPassword() ([]byte, error) {
+	in, err := os.OpenFile(ttyIn, os.O_RDWR, 0)
+	if err != nil {
+		return nil, errNoTerminal
+	}
+
+	defer in.Close()
+
+	out, err := os.OpenFile(ttyOut, os.O_RDWR, 0)
+	if err != nil {
+		return nil, errNoTerminal
+	}
+
+	defer out.Close()
+
+	fmt.Fprint(out, "Master password: ")
+	pw, err := term.ReadPassword(int(in.Fd()))
+	fmt.Fprintln(out)
+
+	return pw, err
 }
 
 func live(v *vault.Vault, q string) []*vault.Item {
@@ -341,36 +353,4 @@ func output(value string, copyIt bool) error {
 	fmt.Fprintln(os.Stderr, "Copied to the clipboard.")
 
 	return nil
-}
-
-func copyToClipboard(s string) error {
-	tools := [][]string{{"wl-copy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "--clipboard", "--input"}}
-	if runtime.GOOS == "darwin" {
-		tools = [][]string{{"pbcopy"}}
-	}
-
-	for _, t := range tools {
-		if _, err := exec.LookPath(t[0]); err == nil {
-			return pipeTo(t, s)
-		}
-	}
-
-	return errors.New("no clipboard tool found (install wl-clipboard or xclip)")
-}
-
-func pipeTo(cmd []string, s string) error {
-	c := exec.Command(cmd[0], cmd[1:]...)
-	in, err := c.StdinPipe()
-	if err != nil {
-		return err
-	}
-
-	if err := c.Start(); err != nil {
-		return err
-	}
-
-	io.WriteString(in, s)
-	in.Close()
-
-	return c.Wait()
 }

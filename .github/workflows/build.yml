@@ -1,0 +1,108 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-22.04 }
+          - { name: windows, os: windows-latest }
+          - { name: macos, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
+
+      - name: Test
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build for Linux
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist/ward
+          go build -trimpath -ldflags "-s -w" -o dist/ward/ ./cmd/ward ./cmd/ward-server
+          cp packaging/linux/* dist/ward/
+          cp extension/icons/128.png dist/ward/ward.png
+          tar -C dist -czf dist/ward-linux.tar.gz ward
+          rm -r dist/ward
+
+      - name: Build for Windows
+        if: runner.os == 'Windows'
+        run: |
+          go run github.com/tc-hib/go-winres@v0.3.3 make --in packaging/windows/winres.json --out cmd/ward/rsrc --arch amd64
+          mkdir -p dist/ward
+          go build -trimpath -ldflags "-s -w" -o dist/ward/ ./cmd/ward ./cmd/ward-server
+          (cd dist && 7z a ward-windows.zip ward)
+          rm -r dist/ward
+
+      - name: Build for macOS
+        if: runner.os == 'macOS'
+        env:
+          CGO_ENABLED: 1
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+        run: |
+          mkdir -p dist/ward
+          for arch in arm64 amd64; do
+            GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "out/$arch/" ./cmd/ward ./cmd/ward-server
+          done
+          lipo -create out/*/ward -output out/ward
+          lipo -create out/*/ward-server -output dist/ward/ward-server
+          codesign --force --sign - dist/ward/ward-server
+          packaging/macos/bundle.sh out/ward dist/ward
+          ditto -c -k --keepParent dist/ward dist/ward-macos.zip
+          rm -r dist/ward
+
+      - name: Build the extension
+        if: runner.os == 'Linux'
+        run: |
+          cd extension
+          npm ci
+          npm run build
+          zip -r ../dist/ward-extension.zip manifest.json popup.html popup.css dist fonts icons
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ward-${{ matrix.name }}
+          path: dist/*
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest dist/* --target "$GITHUB_SHA" --title "Latest build" --notes "Built from $GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

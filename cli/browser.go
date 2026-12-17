@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/x7/ward/bridge"
@@ -110,35 +109,7 @@ type browserDir struct {
 	firefox bool
 }
 
-func browserDirs(home string) []browserDir {
-	if runtime.GOOS == "darwin" {
-		sup := filepath.Join(home, "Library", "Application Support")
-		return []browserDir{
-			{"Chrome", filepath.Join(sup, "Google", "Chrome"), "NativeMessagingHosts", false},
-			{"Chromium", filepath.Join(sup, "Chromium"), "NativeMessagingHosts", false},
-			{"Brave", filepath.Join(sup, "BraveSoftware", "Brave-Browser"), "NativeMessagingHosts", false},
-			{"Edge", filepath.Join(sup, "Microsoft Edge"), "NativeMessagingHosts", false},
-			{"Firefox", filepath.Join(sup, "Mozilla"), "NativeMessagingHosts", true},
-		}
-	}
-
-	cfg := filepath.Join(home, ".config")
-
-	return []browserDir{
-		{"Chrome", filepath.Join(cfg, "google-chrome"), "NativeMessagingHosts", false},
-		{"Chromium", filepath.Join(cfg, "chromium"), "NativeMessagingHosts", false},
-		{"Brave", filepath.Join(cfg, "BraveSoftware", "Brave-Browser"), "NativeMessagingHosts", false},
-		{"Edge", filepath.Join(cfg, "microsoft-edge"), "NativeMessagingHosts", false},
-		{"Vivaldi", filepath.Join(cfg, "vivaldi"), "NativeMessagingHosts", false},
-		{"Firefox", filepath.Join(home, ".mozilla"), "native-messaging-hosts", true},
-	}
-}
-
-func cmdBrowserSetup(_ string, _ []string) error {
-	if runtime.GOOS == "windows" {
-		return errors.New("browser setup on Windows isn't supported yet")
-	}
-
+func cmdBrowserSetup(wardHome string, _ []string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -156,7 +127,7 @@ func cmdBrowserSetup(_ string, _ []string) error {
 			continue
 		}
 
-		if err := writeHostManifest(b, exe); err != nil {
+		if err := registerHost(b, wardHome, exe); err != nil {
 			return fmt.Errorf("%s: %w", b.name, err)
 		}
 
@@ -168,12 +139,12 @@ func cmdBrowserSetup(_ string, _ []string) error {
 		return errors.New("didn't find Chrome, Chromium, Brave, Edge, Vivaldi or Firefox")
 	}
 
-	fmt.Println("Now load the extension from the extension/ folder (see README).")
+	fmt.Println("Now load the extension in your browser (see README).")
 
 	return nil
 }
 
-func writeHostManifest(b browserDir, exe string) error {
+func writeHostManifest(b browserDir, dir, exe string) error {
 	m := hostManifest{Name: hostName, Description: "Ward password manager", Path: exe, Type: "stdio"}
 	if b.firefox {
 		m.Extensions = []string{firefoxID}
@@ -183,7 +154,6 @@ func writeHostManifest(b browserDir, exe string) error {
 		m.Origins = []string{"chrome-extension://" + chromeID + "/"}
 	}
 
-	dir := filepath.Join(b.profile, b.hosts)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}

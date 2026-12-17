@@ -1,0 +1,12 @@
+{
+  "RT_GROUP_ICON": {
+    "#1": {
+      "0000": [
+        "../../extension/icons/16.png",
+        "../../extension/icons/32.png",
+        "../../extension/icons/48.png",
+        "../../extension/icons/128.png"
+      ]
+    }
+  }
+}

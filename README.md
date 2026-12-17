@@ -22,6 +22,14 @@ Your vault is encrypted on your device before it touches the disk or the network
 | --- | --- |
 | ![Health](docs/health.png) | ![Generator](docs/generator.png) |
 
+## Install
+
+Download the [latest build](https://github.com/x7/ward/releases/latest). Each one has the app and `ward-server` in it.
+
+- **Windows:** unpack `ward-windows.zip` and run `ward.exe`.
+- **macOS:** unpack `ward-macos.zip` and move `Ward.app` to Applications. It runs on Apple silicon and Intel. The app isn't notarized, so macOS will ask you to allow it in Privacy & Security the first time. The CLI is `/Applications/Ward.app/Contents/MacOS/ward`.
+- **Linux (x86-64):** unpack `ward-linux.tar.gz` and run `ward`, or `install.sh` to add it to your app menu.
+
 ## Building
 
 You need Go 1.27 or newer.
@@ -39,7 +47,7 @@ go build ./cmd/ward
 go build ./cmd/ward-server
 ```
 
-Run `./ward` with no arguments to open the app. Your vault lives in `~/.local/share/ward`, or wherever `WARD_HOME` points.
+Run `./ward` with no arguments to open the app. Your vault lives in `~/.local/share/ward` on Linux, `%AppData%\Ward` on Windows and `~/Library/Application Support/Ward` on macOS, or wherever `WARD_HOME` points.
 
 ## Sync server
 
@@ -78,14 +86,15 @@ ward sync
 
 The extension talks to the running desktop app through a native messaging host, so the app has to be open and unlocked.
 
+Unpack `ward-extension.zip` from the latest build, or build it yourself:
+
 ```sh
 cd extension
 npm install
 npm run build
-../ward browser-setup
 ```
 
-Then load the `extension` folder unpacked: `chrome://extensions` with developer mode on, or `about:debugging` in Firefox. `browser-setup` registers the host for Chrome, Chromium, Brave, Edge, Vivaldi and Firefox, for whichever of them you have installed. Ctrl+Shift+L fills the login for the current site.
+Then run `ward browser-setup` and load the extension folder unpacked: `chrome://extensions` with developer mode on, or `about:debugging` in Firefox. `browser-setup` registers the host for Chrome, Chromium, Brave, Edge, Vivaldi and Firefox, for whichever of them you have installed. Ctrl+Shift+L fills the login for the current site.
 
 Logins are only offered and filled on the site they were saved for, matched by registrable domain, so `github.com.evil.io` never gets your GitHub password.
 

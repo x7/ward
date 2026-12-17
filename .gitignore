@@ -1,5 +1,6 @@
 /ward
 /ward-server
+*.syso
 *.db
 extension/node_modules/
 extension/dist/
