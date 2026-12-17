@@ -242,3 +242,47 @@ func TestSaveKeepsChangesFromAnotherProcess(t *testing.T) {
 		t.Fatal("purged item came back from disk")
 	}
 }
+
+func TestRekeyKeepsChangesFromAnotherProcess(t *testing.T) {
+	rekeys := map[string]func(app *Vault) error{
+		"change password": func(app *Vault) error {
+			return app.ChangePassword("correct horse", "new password")
+		},
+		"adopt account key": func(app *Vault) error {
+			account, err := Create(filepath.Join(t.TempDir(), "account.ward"), "new password")
+			if err != nil {
+				return err
+			}
+
+			return app.AdoptKey("new password", account.KDF(), account.WrappedKey())
+		},
+	}
+
+	for name, rekey := range rekeys {
+		t.Run(name, func(t *testing.T) {
+			app, path := newTestVault(t)
+			cli, err := Unlock(path, "correct horse")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			imported := NewItem(KindLogin)
+			if err := cli.AddMany([]*Item{imported}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := rekey(app); err != nil {
+				t.Fatal(err)
+			}
+
+			again, err := Unlock(path, "new password")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if again.Get(imported.ID) == nil {
+				t.Fatal("item added by the CLI was lost")
+			}
+		})
+	}
+}

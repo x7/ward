@@ -410,6 +410,7 @@ func (v *Vault) SetWrapped(kdf KDF, wrapped []byte) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
+	v.mergeDisk()
 	v.f.KDF = kdf
 	v.f.Key = wrapped
 
