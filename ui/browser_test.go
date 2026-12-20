@@ -1,0 +1,45 @@
+package ui
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/x7/ward/bridge"
+	"github.com/x7/ward/vault"
+)
+
+func TestCheckLoginWithoutUsername(t *testing.T) {
+	v, err := vault.Create(filepath.Join(t.TempDir(), "vault.ward"), "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	it := vault.NewItem(vault.KindLogin)
+	it.Set("username", "me@example.com")
+	it.Set("password", "hunter2")
+	it.URLs = []string{"https://accounts.example.com"}
+	if err := v.Put(it); err != nil {
+		t.Fatal(err)
+	}
+
+	page := "https://login.example.com/password"
+	cases := []struct {
+		user, pw, want string
+	}{
+		{"", "hunter2", "saved"},
+		{"", "other", "new"},
+		{"me@example.com", "hunter2", "saved"},
+		{"me@example.com", "other", "changed"},
+		{"someone@example.com", "hunter2", "new"},
+	}
+
+	for _, c := range cases {
+		if got := checkLogin(v, bridge.Request{URL: page, Username: c.user, Password: c.pw}); got != c.want {
+			t.Errorf("checkLogin(%q, %q) = %q, want %q", c.user, c.pw, got, c.want)
+		}
+	}
+
+	if got := existingLogin(v, bridge.Request{URL: page, Password: "hunter2"}); got == nil || got.ID != it.ID {
+		t.Errorf("existingLogin without a username = %v, want the saved login", got)
+	}
+}

@@ -141,13 +141,26 @@ func checkLogin(v *vault.Vault, req bridge.Request) string {
 }
 
 func existingLogin(v *vault.Vault, req bridge.Request) *vault.Item {
+	var match, samePw *vault.Item
 	for _, it := range v.Items() {
-		if it.Kind == vault.KindLogin && it.Trashed == 0 && itemOnSite(it, req.URL) && strings.EqualFold(it.Get("username"), req.Username) {
-			return it
+		if it.Kind != vault.KindLogin || it.Trashed != 0 || !itemOnSite(it, req.URL) {
+			continue
+		}
+
+		if match == nil && strings.EqualFold(it.Get("username"), req.Username) {
+			match = it
+		}
+
+		if samePw == nil && req.Username == "" && req.Password != "" && it.Get("password") == req.Password {
+			samePw = it
 		}
 	}
 
-	return nil
+	if samePw != nil {
+		return samePw
+	}
+
+	return match
 }
 
 func siteTitle(site string) string {
