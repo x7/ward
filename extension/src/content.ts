@@ -64,15 +64,21 @@ function fill(username?: string, password?: string, code?: string) {
 }
 
 function capture(form: ParentNode) {
-  const pw = inputs(form).find((el) => el.type === "password" && el.value);
-  if(!pw) {
+  const filled = inputs(form).filter((el) => el.type === "password" && el.value);
+  if(!filled.length) {
     return;
   }
 
-  const user = usernameField(pw);
+  const old = filled.find((el) => el.autocomplete === "current-password")
+    ?? (filled.length > 1 && filled[0].value !== filled[1].value ? filled[0] : undefined);
+  const pw = filled.find((el) => el !== old && el.autocomplete === "new-password")
+    ?? filled.find((el) => el !== old)
+    ?? filled[0];
+
+  const user = usernameField(filled[0]);
   chrome.runtime.sendMessage({
     type: "captured",
-    data: { url: location.href, username: user?.value ?? "", password: pw.value },
+    data: { url: location.href, username: user?.value ?? "", password: pw.value, oldPassword: old && old !== pw ? old.value : "" },
   });
 }
 

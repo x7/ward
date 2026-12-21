@@ -43,3 +43,32 @@ func TestCheckLoginWithoutUsername(t *testing.T) {
 		t.Errorf("existingLogin without a username = %v, want the saved login", got)
 	}
 }
+
+func TestCheckLoginOnPasswordChange(t *testing.T) {
+	v, err := vault.Create(filepath.Join(t.TempDir(), "vault.ward"), "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	it := vault.NewItem(vault.KindLogin)
+	it.Set("username", "me@example.com")
+	it.Set("password", "hunter2")
+	it.URLs = []string{"https://example.com"}
+	if err := v.Put(it); err != nil {
+		t.Fatal(err)
+	}
+
+	req := bridge.Request{URL: "https://example.com/settings/password", Password: "n3w-secret", OldPassword: "hunter2"}
+	if got := checkLogin(v, req); got != "changed" {
+		t.Errorf("checkLogin after a password change = %q, want %q", got, "changed")
+	}
+
+	if got := existingLogin(v, req); got == nil || got.ID != it.ID {
+		t.Fatalf("existingLogin after a password change = %v, want the saved login", got)
+	}
+
+	req.OldPassword = "something else"
+	if got := checkLogin(v, req); got != "new" {
+		t.Errorf("checkLogin with an unknown old password = %q, want %q", got, "new")
+	}
+}

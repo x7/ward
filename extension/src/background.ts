@@ -7,6 +7,7 @@ interface HostRequest {
   query?: string;
   username?: string;
   password?: string;
+  oldPassword?: string;
 }
 
 interface HostReply {
@@ -23,6 +24,7 @@ interface Captured {
   url: string;
   username: string;
   password: string;
+  oldPassword?: string;
   state: string;
 }
 
@@ -60,7 +62,7 @@ async function fillTab(tabId: number, url: string, id: string): Promise<HostRepl
 }
 
 async function onCaptured(tabId: number, cap: Captured) {
-  const rep = await askHost({ op: "check", url: cap.url, username: cap.username, password: cap.password });
+  const rep = await askHost({ op: "check", url: cap.url, username: cap.username, password: cap.password, oldPassword: cap.oldPassword });
   if(rep.error || rep.message === "saved") {
     return;
   }

@@ -141,7 +141,7 @@ func checkLogin(v *vault.Vault, req bridge.Request) string {
 }
 
 func existingLogin(v *vault.Vault, req bridge.Request) *vault.Item {
-	var match, samePw *vault.Item
+	var match, samePw, oldPw *vault.Item
 	for _, it := range v.Items() {
 		if it.Kind != vault.KindLogin || it.Trashed != 0 || !itemOnSite(it, req.URL) {
 			continue
@@ -154,10 +154,18 @@ func existingLogin(v *vault.Vault, req bridge.Request) *vault.Item {
 		if samePw == nil && req.Username == "" && req.Password != "" && it.Get("password") == req.Password {
 			samePw = it
 		}
+
+		if oldPw == nil && req.Username == "" && req.OldPassword != "" && it.Get("password") == req.OldPassword {
+			oldPw = it
+		}
 	}
 
 	if samePw != nil {
 		return samePw
+	}
+
+	if oldPw != nil {
+		return oldPw
 	}
 
 	return match

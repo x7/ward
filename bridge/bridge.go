@@ -15,12 +15,13 @@ import (
 )
 
 type Request struct {
-	Op       string `json:"op"`
-	URL      string `json:"url,omitempty"`
-	ID       string `json:"id,omitempty"`
-	Query    string `json:"query,omitempty"`
-	Username string `json:"username,omitempty"`
-	Password string `json:"password,omitempty"`
+	Op          string `json:"op"`
+	URL         string `json:"url,omitempty"`
+	ID          string `json:"id,omitempty"`
+	Query       string `json:"query,omitempty"`
+	Username    string `json:"username,omitempty"`
+	Password    string `json:"password,omitempty"`
+	OldPassword string `json:"oldPassword,omitempty"`
 }
 
 type Login struct {

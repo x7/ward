@@ -147,7 +147,7 @@ async function showPending() {
   };
 
   $("save-yes").onclick = async () => {
-    const rep = await host({ op: "save", url: cap.url, username: cap.username, password: cap.password });
+    const rep = await host({ op: "save", url: cap.url, username: cap.username, password: cap.password, oldPassword: cap.oldPassword });
     await chrome.runtime.sendMessage({ type: "dismiss", tabId: tab?.id });
     $("save").hidden = true;
     setStatus(rep.error ? "Couldn't save" : "Saved", !rep.error);
