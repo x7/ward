@@ -252,9 +252,9 @@ var csvColumns = map[string][]string{
 	"url":      {"url", "login_uri", "website", "uri"},
 	"username": {"username", "login_username", "login", "email"},
 	"password": {"password", "login_password"},
-	"totp":     {"totp", "login_totp", "otpauth", "otp"},
+	"totp":     {"totp", "login_totp", "otpauth", "otp", "otpsecret", "otpurl"},
 	"notes":    {"notes", "note", "extra"},
-	"favorite": {"favorite"},
+	"favorite": {"favorite", "fav"},
 }
 
 func importCSV(data []byte) ([]*Item, error) {

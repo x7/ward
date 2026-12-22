@@ -146,6 +146,34 @@ func TestImportCSV(t *testing.T) {
 	}
 }
 
+func TestImportCSVOtherManagers(t *testing.T) {
+	dashlane := "username,username2,username3,title,password,note,url,category,otpSecret\nme@mail.com,,,Mail,pw1,,https://mail.com,,JBSWY3DPEHPK3PXP\n"
+	items, _, err := Import([]byte(dashlane))
+	if err != nil || len(items) != 1 {
+		t.Fatalf("dashlane: %v %d", err, len(items))
+	}
+
+	if items[0].Get("totp") != "JBSWY3DPEHPK3PXP" {
+		t.Fatalf("dashlane one-time code secret = %q", items[0].Get("totp"))
+	}
+
+	dashlaneURL := "username,title,password,url,otpUrl\nme,Mail,pw1,https://mail.com,otpauth://totp/Mail:me?secret=JBSWY3DPEHPK3PXP\n"
+	items, _, err = Import([]byte(dashlaneURL))
+	if err != nil || len(items) != 1 || items[0].Get("totp") == "" {
+		t.Fatalf("dashlane otpUrl: %v %+v", err, items)
+	}
+
+	lastpass := "url,username,password,totp,extra,name,grouping,fav\nhttps://github.com,x7,pw2,,,GitHub,,1\n"
+	items, _, err = Import([]byte(lastpass))
+	if err != nil || len(items) != 1 {
+		t.Fatalf("lastpass: %v %d", err, len(items))
+	}
+
+	if !items[0].Favorite {
+		t.Fatal("lastpass favorite was dropped")
+	}
+}
+
 func TestImportBitwarden(t *testing.T) {
 	data := `{"encrypted":false,"items":[{"type":1,"name":"Mail","login":{"username":"me","password":"p","uris":[{"uri":"mail.com"}]}},{"type":3,"name":"Visa","card":{"number":"4111111111111111","expMonth":"3","expYear":"2029"}}]}`
 	items, src, err := Import([]byte(data))
