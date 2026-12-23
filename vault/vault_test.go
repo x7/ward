@@ -174,6 +174,22 @@ func TestImportCSVOtherManagers(t *testing.T) {
 	}
 }
 
+func TestImportCSVKeepsSpacesInPasswords(t *testing.T) {
+	data := "name,url,username,password\nRouter, http://192.168.1.1 , admin ,\" open sesame \"\n"
+	items, _, err := Import([]byte(data))
+	if err != nil || len(items) != 1 {
+		t.Fatalf("%v %d", err, len(items))
+	}
+
+	if items[0].Get("password") != " open sesame " {
+		t.Fatalf("password = %q", items[0].Get("password"))
+	}
+
+	if items[0].Get("username") != "admin" || items[0].URLs[0] != "http://192.168.1.1" {
+		t.Fatalf("username %q, url %q", items[0].Get("username"), items[0].URLs[0])
+	}
+}
+
 func TestImportBitwarden(t *testing.T) {
 	data := `{"encrypted":false,"items":[{"type":1,"name":"Mail","login":{"username":"me","password":"p","uris":[{"uri":"mail.com"}]}},{"type":3,"name":"Visa","card":{"number":"4111111111111111","expMonth":"3","expYear":"2029"}}]}`
 	items, src, err := Import([]byte(data))

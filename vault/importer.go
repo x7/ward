@@ -307,13 +307,17 @@ func indexOfAny(header, names []string) int {
 }
 
 func csvItem(row []string, cols map[string]int) *Item {
-	get := func(key string) string {
+	raw := func(key string) string {
 		i := cols[key]
 		if i < 0 || i >= len(row) {
 			return ""
 		}
 
-		return strings.TrimSpace(row[i])
+		return row[i]
+	}
+
+	get := func(key string) string {
+		return strings.TrimSpace(raw(key))
 	}
 
 	it := NewItem(KindLogin)
@@ -321,7 +325,7 @@ func csvItem(row []string, cols map[string]int) *Item {
 	it.Notes = get("notes")
 	it.Favorite = get("favorite") == "1" || strings.EqualFold(get("favorite"), "true")
 	it.Set("username", get("username"))
-	it.Set("password", get("password"))
+	it.Set("password", raw("password"))
 	it.Set("totp", get("totp"))
 	if u := get("url"); u != "" {
 		it.URLs = []string{u}

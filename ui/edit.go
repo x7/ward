@@ -124,8 +124,13 @@ func (e *editView) collect() (*vault.Item, string) {
 	it.Title = strings.TrimSpace(e.title.Text())
 	it.Notes = strings.TrimRight(e.notes.Text(), " \n")
 	it.Tags = splitTags(e.tags.Text())
-	for key, in := range e.fields {
-		it.Set(key, strings.TrimSpace(in.Text()))
+	for _, f := range it.Kind.Fields() {
+		v := e.fields[f.Key].Text()
+		if f.Type != vault.FieldSecret {
+			v = strings.TrimSpace(v)
+		}
+
+		it.Set(f.Key, v)
 	}
 
 	if totp := it.Get("totp"); totp != "" {
