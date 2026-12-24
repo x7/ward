@@ -45,6 +45,12 @@ function pendingKey(tabId: number): string {
   return "pending:" + tabId;
 }
 
+async function getPending(tabId: number): Promise<Captured | null> {
+  const key = pendingKey(tabId);
+
+  return (await chrome.storage.session.get(key))[key] as Captured ?? null;
+}
+
 async function fillTab(tabId: number, url: string, id: string): Promise<HostReply> {
   const origin = URL.parse(url ?? "")?.origin;
   if(!origin || origin === "null") {
@@ -63,7 +69,16 @@ async function fillTab(tabId: number, url: string, id: string): Promise<HostRepl
 
 async function onCaptured(tabId: number, cap: Captured) {
   const rep = await askHost({ op: "check", url: cap.url, username: cap.username, password: cap.password, oldPassword: cap.oldPassword });
-  if(rep.error || rep.message === "saved") {
+  if(rep.error) {
+    return;
+  }
+
+  if(rep.message === "saved") {
+    const old = await getPending(tabId);
+    if(old && new URL(old.url).hostname === new URL(cap.url).hostname) {
+      await clearPending(tabId);
+    }
+
     return;
   }
 
@@ -89,7 +104,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     host: () => askHost(msg.req),
     fill: () => fillTab(tabId, msg.url, msg.id),
     captured: () => onCaptured(tabId, msg.data),
-    pending: async () => (await chrome.storage.session.get(pendingKey(tabId)))[pendingKey(tabId)] ?? null,
+    pending: () => getPending(tabId),
     dismiss: () => clearPending(tabId),
   };
 
