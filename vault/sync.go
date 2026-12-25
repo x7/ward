@@ -112,6 +112,10 @@ func (v *Vault) AdoptKey(password string, kdf KDF, wrapped []byte) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
+	if v.key == nil {
+		return ErrLocked
+	}
+
 	v.mergeDisk()
 	old := v.key
 	v.key = newKey

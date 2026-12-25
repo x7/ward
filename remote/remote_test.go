@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
@@ -120,5 +121,58 @@ func TestSignInMergesLocalItems(t *testing.T) {
 
 	if _, err := vault.Unlock(b.Path(), "pw a"); err != nil {
 		t.Fatal("device b should now use the account password")
+	}
+}
+
+func TestLockDuringSignInKeepsVault(t *testing.T) {
+	dir := t.TempDir()
+	srv, err := server.New(server.Options{DB: filepath.Join(dir, "srv.db"), Signups: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer srv.Close()
+
+	b, err := vault.Create(filepath.Join(dir, "b.ward"), "pw b")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/login" {
+			b.Lock()
+		}
+
+		srv.Handler().ServeHTTP(w, r)
+	}))
+	defer hs.Close()
+
+	ctx := context.Background()
+	a, err := vault.Create(filepath.Join(dir, "a.ward"), "pw a")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SignUp(ctx, a, hs.URL, "me@example.com", "pw a"); err != nil {
+		t.Fatal(err)
+	}
+
+	local := vault.NewItem(vault.KindNote)
+	if err := b.Put(local); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SignIn(ctx, b, hs.URL, "me@example.com", "pw a"); err != vault.ErrLocked {
+		t.Errorf("want ErrLocked, got %v", err)
+	}
+
+	again, err := vault.Unlock(b.Path(), "pw b")
+	if err != nil {
+		_, accountErr := vault.Unlock(b.Path(), "pw a")
+		t.Fatalf("vault no longer opens: %v with its own password, %v with the account's", err, accountErr)
+	}
+
+	if again.Get(local.ID) == nil {
+		t.Fatal("local item was lost")
 	}
 }
