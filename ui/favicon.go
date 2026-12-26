@@ -28,7 +28,18 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-const iconPx = 64
+const (
+	iconPx = 64
+
+	iconRefresh = 30 * 24 * time.Hour
+	iconRetry   = 24 * time.Hour
+	iconSave    = 2 * time.Second
+)
+
+type iconFile struct {
+	Icons map[string][]byte `json:"icons"`
+	Due   map[string]int64  `json:"due"`
+}
 
 type faviconStore struct {
 	u    *UI
@@ -36,13 +47,18 @@ type faviconStore struct {
 	ops  map[string]paint.ImageOp
 	full map[string]bool
 	raw  map[string][]byte
+	due  map[string]int64
 	busy map[string]bool
 	sem  chan struct{}
 	gen  int
+
+	saving bool
+	find   func(ctx context.Context, domain string) (image.Image, error)
+	now    func() time.Time
 }
 
 func newFaviconStore(u *UI) *faviconStore {
-	f := &faviconStore{u: u, sem: make(chan struct{}, 4)}
+	f := &faviconStore{u: u, sem: make(chan struct{}, 4), find: fetchIcon, now: time.Now}
 	f.reset()
 
 	return f
@@ -55,6 +71,7 @@ func (f *faviconStore) reset() {
 	f.ops = map[string]paint.ImageOp{}
 	f.full = map[string]bool{}
 	f.raw = map[string][]byte{}
+	f.due = map[string]int64{}
 	f.busy = map[string]bool{}
 	f.gen++
 }
@@ -74,33 +91,58 @@ func (f *faviconStore) load() {
 		return
 	}
 
-	var stored map[string][]byte
-	json.Unmarshal(plain, &stored)
-	for domain, raw := range stored {
-		f.store(domain, raw)
+	stored := f.decode(plain)
+	for domain, raw := range stored.Icons {
+		f.store(domain, raw, stored.Due[domain])
 	}
 }
 
-func (f *faviconStore) save() {
-	f.mu.Lock()
-	plain, _ := json.Marshal(f.raw)
-	f.mu.Unlock()
+func (f *faviconStore) decode(plain []byte) iconFile {
+	var stored iconFile
+	json.Unmarshal(plain, &stored)
+	if stored.Icons != nil {
+		return stored
+	}
 
+	json.Unmarshal(plain, &stored.Icons)
+	stored.Due = map[string]int64{}
+	for domain, raw := range stored.Icons {
+		if len(raw) > 0 {
+			stored.Due[domain] = f.now().Add(iconRefresh).UnixMilli()
+		}
+	}
+
+	return stored
+}
+
+func (f *faviconStore) save() {
 	if f.u.v == nil {
 		return
 	}
 
+	f.mu.Lock()
+	plain, _ := json.Marshal(iconFile{Icons: f.raw, Due: f.due})
+	f.mu.Unlock()
+
 	sealed, err := f.u.v.SealBlob(plain, "icons")
-	if err == nil {
-		os.WriteFile(f.path(), sealed, 0o600)
+	if err != nil {
+		return
 	}
+
+	tmp := f.path() + ".tmp"
+	if err := os.WriteFile(tmp, sealed, 0o600); err != nil {
+		return
+	}
+
+	os.Rename(tmp, f.path())
 }
 
-func (f *faviconStore) store(domain string, raw []byte) {
+func (f *faviconStore) store(domain string, raw []byte, due int64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.raw[domain] = raw
+	f.due[domain] = due
 	if len(raw) == 0 {
 		return
 	}
@@ -122,8 +164,7 @@ func (f *faviconStore) get(domain string) (paint.ImageOp, bool, bool) {
 	f.mu.Lock()
 	op, ok := f.ops[domain]
 	full := f.full[domain]
-	_, known := f.raw[domain]
-	start := !known && !f.busy[domain] && f.u.prefs.Icons
+	start := f.now().UnixMilli() >= f.due[domain] && !f.busy[domain] && f.u.prefs.Icons
 	if start {
 		f.busy[domain] = true
 	}
@@ -146,7 +187,7 @@ func (f *faviconStore) fetch(domain string, gen int) {
 	defer cancel()
 
 	var raw []byte
-	img, err := fetchIcon(ctx, domain)
+	img, err := f.find(ctx, domain)
 	if err == nil {
 		var buf bytes.Buffer
 		png.Encode(&buf, img)
@@ -158,22 +199,37 @@ func (f *faviconStore) fetch(domain string, gen int) {
 			return
 		}
 
-		f.store(domain, raw)
-		f.mu.Lock()
-		delete(f.busy, domain)
-		f.mu.Unlock()
+		f.fetched(domain, raw)
 		f.queueSave()
 	})
 }
 
-func (f *faviconStore) queueSave() {
+func (f *faviconStore) fetched(domain string, raw []byte) {
 	f.mu.Lock()
-	busy := len(f.busy)
+	old := f.raw[domain]
+	delete(f.busy, domain)
 	f.mu.Unlock()
 
-	if busy == 0 {
-		f.save()
+	if len(raw) == 0 {
+		f.store(domain, old, f.now().Add(iconRetry).UnixMilli())
+		return
 	}
+
+	f.store(domain, raw, f.now().Add(iconRefresh).UnixMilli())
+}
+
+func (f *faviconStore) queueSave() {
+	if f.saving {
+		return
+	}
+
+	f.saving = true
+	time.AfterFunc(iconSave, func() {
+		f.u.post(func() {
+			f.saving = false
+			f.save()
+		})
+	})
 }
 
 var (
