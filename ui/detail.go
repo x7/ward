@@ -112,7 +112,11 @@ func (d *detailView) setTrashed(on bool) {
 }
 
 func (u *UI) save(it *vault.Item) bool {
-	if err := u.v.Put(it); err != nil {
+	return u.saved(u.v.Put(it))
+}
+
+func (u *UI) saved(err error) bool {
+	if err != nil {
 		u.notify(toastErr, "Couldn't save", err.Error())
 		return false
 	}

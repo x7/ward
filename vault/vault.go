@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -249,6 +250,59 @@ func (v *Vault) Put(it *Item) error {
 		return ErrLocked
 	}
 
+	v.mergeDisk()
+
+	return v.put(it)
+}
+
+func (v *Vault) PutEdit(before, after *Item) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	if v.key == nil {
+		return ErrLocked
+	}
+
+	v.mergeDisk()
+	if cur := v.items[after.ID]; cur != nil {
+		after = applyEdit(cur, before, after)
+	}
+
+	return v.put(after)
+}
+
+func applyEdit(cur, before, after *Item) *Item {
+	it := cur.Clone()
+	if after.Title != before.Title {
+		it.Title = after.Title
+	}
+
+	if after.Notes != before.Notes {
+		it.Notes = after.Notes
+	}
+
+	if !slices.Equal(after.Tags, before.Tags) {
+		it.Tags = after.Tags
+	}
+
+	if !slices.Equal(after.URLs, before.URLs) {
+		it.URLs = after.URLs
+	}
+
+	if !slices.Equal(after.Custom, before.Custom) {
+		it.Custom = after.Custom
+	}
+
+	for _, f := range after.Kind.Fields() {
+		if v := after.Get(f.Key); v != before.Get(f.Key) {
+			it.Set(f.Key, v)
+		}
+	}
+
+	return it
+}
+
+func (v *Vault) put(it *Item) error {
 	it = it.Clone()
 	old := v.items[it.ID]
 	if old != nil {
@@ -256,6 +310,10 @@ func (v *Vault) Put(it *Item) error {
 	}
 
 	it.Updated = max(Now(), it.Updated+1)
+	if rec := v.records[it.ID]; rec != nil {
+		it.Updated = max(it.Updated, rec.Updated+1)
+	}
+
 	if err := v.store(it); err != nil {
 		return err
 	}

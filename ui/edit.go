@@ -24,6 +24,7 @@ type customRow struct {
 type editView struct {
 	u     *UI
 	it    *vault.Item
+	was   *vault.Item
 	isNew bool
 	list  widget.List
 
@@ -89,6 +90,8 @@ func newEditView(u *UI, it *vault.Item, isNew bool) *editView {
 		e.addCustomRow(c)
 	}
 
+	e.was = e.read()
+
 	return e
 }
 
@@ -119,7 +122,7 @@ func (e *editView) addCustomRow(c vault.Custom) {
 	e.custom = append(e.custom, r)
 }
 
-func (e *editView) collect() (*vault.Item, string) {
+func (e *editView) read() *vault.Item {
 	it := e.it.Clone()
 	it.Title = strings.TrimSpace(e.title.Text())
 	it.Notes = strings.TrimRight(e.notes.Text(), " \n")
@@ -131,12 +134,6 @@ func (e *editView) collect() (*vault.Item, string) {
 		}
 
 		it.Set(f.Key, v)
-	}
-
-	if totp := it.Get("totp"); totp != "" {
-		if _, err := vault.ParseTOTP(totp); err != nil {
-			return nil, "The one-time code secret isn't valid. Paste the setup key or otpauth:// link from the site."
-		}
 	}
 
 	it.URLs = nil
@@ -151,6 +148,17 @@ func (e *editView) collect() (*vault.Item, string) {
 		c := vault.Custom{Name: strings.TrimSpace(r.name.Text()), Value: r.value.Text(), Hidden: r.hidden.Value}
 		if c.Name != "" || c.Value != "" {
 			it.Custom = append(it.Custom, c)
+		}
+	}
+
+	return it
+}
+
+func (e *editView) collect() (*vault.Item, string) {
+	it := e.read()
+	if totp := it.Get("totp"); totp != "" {
+		if _, err := vault.ParseTOTP(totp); err != nil {
+			return nil, "The one-time code secret isn't valid. Paste the setup key or otpauth:// link from the site."
 		}
 	}
 
@@ -182,7 +190,7 @@ func (e *editView) save() {
 		return
 	}
 
-	if !e.u.save(it) {
+	if !e.u.saved(e.u.v.PutEdit(e.was, it)) {
 		return
 	}
 
