@@ -40,6 +40,8 @@ type Reply struct {
 	Code     string  `json:"code,omitempty"`
 	Message  string  `json:"message,omitempty"`
 	Error    string  `json:"error,omitempty"`
+
+	Icons map[string][]byte `json:"icons,omitempty"`
 }
 
 func SocketPath(home string) string {

@@ -72,3 +72,28 @@ func TestCheckLoginOnPasswordChange(t *testing.T) {
 		t.Errorf("checkLogin with an unknown old password = %q, want %q", got, "new")
 	}
 }
+
+func TestLoginsForLimit(t *testing.T) {
+	v, err := vault.Create(filepath.Join(t.TempDir(), "vault.ward"), "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 60 {
+		it := vault.NewItem(vault.KindLogin)
+		it.URLs = []string{"https://example.com"}
+		if err := v.Put(it); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	u := &UI{}
+	u.live.Store(v)
+	if got := len(u.handleBridge(bridge.Request{Op: "logins", URL: "https://example.com"}).Items); got != 60 {
+		t.Errorf("got %d logins for the site, want all 60", got)
+	}
+
+	if got := len(u.handleBridge(bridge.Request{Op: "search"}).Items); got != 40 {
+		t.Errorf("got %d search results, want 40", got)
+	}
+}

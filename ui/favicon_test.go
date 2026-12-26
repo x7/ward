@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gioui.org/app"
+	"github.com/x7/ward/bridge"
 	"github.com/x7/ward/vault"
 )
 
@@ -167,4 +168,36 @@ func TestIconsFromOlderVersion(t *testing.T) {
 
 	*clock = clock.Add(iconRefresh)
 	look(t, f, sites, true)
+}
+
+func TestIconsForBrowser(t *testing.T) {
+	f, sites, _ := iconTest(t)
+	for _, site := range []string{"https://example.com", "https://new.example.com"} {
+		it := vault.NewItem(vault.KindLogin)
+		it.URLs = []string{site}
+		if err := f.u.v.Put(it); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	look(t, f, sites, true)
+	f.u.live.Store(f.u.v)
+	ask := func() map[string][]byte {
+		return f.u.handleBridge(bridge.Request{Op: "logins", URL: "https://example.com"}).Icons
+	}
+
+	if got := ask(); got != nil {
+		t.Fatalf("got %d icons with website icons turned off", len(got))
+	}
+
+	f.u.showIcons.Store(true)
+	got := ask()
+	if len(got) != 1 || len(got["example.com"]) == 0 {
+		t.Fatalf("got %d icons, want the saved one", len(got))
+	}
+
+	f.u.runPending()
+	if fetched := <-sites.calls; fetched != "new.example.com" {
+		t.Fatalf("fetched %q, want the missing icon", fetched)
+	}
 }

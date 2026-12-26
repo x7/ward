@@ -16,6 +16,8 @@ interface HostReply {
   username?: string;
   password?: string;
   code?: string;
+  icons?: Record<string, string>;
+  last?: string;
   message?: string;
   error?: string;
 }
@@ -51,6 +53,16 @@ async function getPending(tabId: number): Promise<Captured | null> {
   return (await chrome.storage.session.get(key))[key] as Captured ?? null;
 }
 
+function lastKey(tabId: number): string {
+  return "last:" + tabId;
+}
+
+async function getLast(tabId: number): Promise<string | undefined> {
+  const key = lastKey(tabId);
+
+  return (await chrome.storage.session.get(key))[key] as string | undefined;
+}
+
 async function fillTab(tabId: number, url: string, id: string): Promise<HostReply> {
   const origin = URL.parse(url ?? "")?.origin;
   if(!origin || origin === "null") {
@@ -62,9 +74,44 @@ async function fillTab(tabId: number, url: string, id: string): Promise<HostRepl
     return rep;
   }
 
+  await chrome.storage.session.set({ [lastKey(tabId)]: id });
   await chrome.tabs.sendMessage(tabId, { type: "fill", origin, username: rep.username, password: rep.password, code: rep.code });
 
   return { unlocked: true, message: "filled" };
+}
+
+function safePage(url = ""): boolean {
+  const page = URL.parse(url);
+  if(page?.protocol === "https:") {
+    return true;
+  }
+
+  return page?.protocol === "http:" && /^(localhost|[\d.]+|\[.*\])$/.test(page.hostname);
+}
+
+async function siteLogins(tabId: number, url?: string): Promise<HostReply> {
+  if(!safePage(url)) {
+    return {};
+  }
+
+  const [rep, last] = await Promise.all([askHost({ op: "logins", url }), getLast(tabId)]);
+
+  return { ...rep, last };
+}
+
+async function pickItem(tabId: number, url: string | undefined, id: string, wantCode: boolean): Promise<HostReply> {
+  if(!safePage(url)) {
+    return { error: "Can't fill on this page." };
+  }
+
+  const rep = await askHost({ op: "fill", id, url });
+  if(rep.error) {
+    return { error: rep.error };
+  }
+
+  await chrome.storage.session.set({ [lastKey(tabId)]: id });
+
+  return wantCode ? { code: rep.code } : { username: rep.username, password: rep.password };
 }
 
 async function onCaptured(tabId: number, cap: Captured) {
@@ -95,7 +142,7 @@ async function clearPending(tabId: number) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const fromExtension = sender.url?.startsWith(chrome.runtime.getURL("")) ?? false;
-  if(!fromExtension && msg.type !== "captured") {
+  if(!fromExtension && !["captured", "site-logins", "pick", "pick-code"].includes(msg.type)) {
     return false;
   }
 
@@ -104,6 +151,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     host: () => askHost(msg.req),
     fill: () => fillTab(tabId, msg.url, msg.id),
     captured: () => onCaptured(tabId, msg.data),
+    "site-logins": () => siteLogins(tabId, sender.url),
+    pick: () => pickItem(tabId, sender.url, msg.id, false),
+    "pick-code": () => pickItem(tabId, sender.url, msg.id, true),
     pending: () => getPending(tabId),
     dismiss: () => clearPending(tabId),
   };
@@ -129,12 +179,13 @@ chrome.commands.onCommand.addListener(async (cmd) => {
   }
 
   const rep = await askHost({ op: "logins", url: tab.url });
-  const first = rep.items?.[0];
+  const last = await getLast(tab.id);
+  const first = rep.items?.find((it) => it.id === last) ?? rep.items?.[0];
   if(first) {
     await fillTab(tab.id, tab.url, first.id);
   }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  chrome.storage.session.remove(pendingKey(tabId));
+  chrome.storage.session.remove([pendingKey(tabId), lastKey(tabId)]);
 });

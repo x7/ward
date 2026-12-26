@@ -34,9 +34,9 @@ func (u *UI) handleBridge(req bridge.Request) bridge.Reply {
 	case "status":
 		return bridge.Reply{Unlocked: true}
 	case "logins":
-		return bridge.Reply{Unlocked: true, Items: loginsFor(v, func(it *vault.Item) bool { return itemOnSite(it, req.URL) })}
+		return u.bridgeLogins(loginsFor(v, 500, func(it *vault.Item) bool { return itemOnSite(it, req.URL) }))
 	case "search":
-		return bridge.Reply{Unlocked: true, Items: loginsFor(v, func(it *vault.Item) bool { return it.Matches(req.Query) })}
+		return u.bridgeLogins(loginsFor(v, 40, func(it *vault.Item) bool { return it.Matches(req.Query) }))
 	case "fill":
 		return u.bridgeFill(v, req)
 	case "generate":
@@ -50,6 +50,35 @@ func (u *UI) handleBridge(req bridge.Request) bridge.Reply {
 	return bridge.Reply{Error: "unknown request"}
 }
 
+func (u *UI) bridgeLogins(items []bridge.Login) bridge.Reply {
+	rep := bridge.Reply{Unlocked: true, Items: items}
+	if !u.showIcons.Load() {
+		return rep
+	}
+
+	var domains []string
+	seen := map[string]bool{}
+	for _, it := range items {
+		if it.Domain != "" && !seen[it.Domain] {
+			seen[it.Domain] = true
+			domains = append(domains, it.Domain)
+		}
+	}
+
+	rep.Icons = u.favicons.saved(domains)
+	u.post(func() {
+		if u.v == nil {
+			return
+		}
+
+		for _, domain := range domains {
+			u.favicons.get(domain)
+		}
+	})
+
+	return rep
+}
+
 func itemOnSite(it *vault.Item, page string) bool {
 	for _, raw := range it.URLs {
 		if bridge.SameSite(raw, page) {
@@ -60,7 +89,7 @@ func itemOnSite(it *vault.Item, page string) bool {
 	return false
 }
 
-func loginsFor(v *vault.Vault, keep func(*vault.Item) bool) []bridge.Login {
+func loginsFor(v *vault.Vault, limit int, keep func(*vault.Item) bool) []bridge.Login {
 	var ret []bridge.Login
 	for _, it := range v.Items() {
 		if it.Kind != vault.KindLogin || it.Trashed != 0 || !keep(it) {
@@ -68,7 +97,7 @@ func loginsFor(v *vault.Vault, keep func(*vault.Item) bool) []bridge.Login {
 		}
 
 		ret = append(ret, bridge.Login{ID: it.ID, Title: titleOr(it), Username: it.Get("username"), Domain: it.Domain(), HasTOTP: it.Get("totp") != ""})
-		if len(ret) >= 40 {
+		if len(ret) >= limit {
 			break
 		}
 	}

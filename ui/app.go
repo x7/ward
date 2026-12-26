@@ -63,13 +63,14 @@ type UI struct {
 	home  string
 	prefs Prefs
 
-	v        *vault.Vault
-	live     atomic.Pointer[vault.Vault]
-	bridge   net.Listener
-	items    []*vault.Item
-	report   vault.Report
-	breached map[string]int
-	favicons *faviconStore
+	v         *vault.Vault
+	live      atomic.Pointer[vault.Vault]
+	showIcons atomic.Bool
+	bridge    net.Listener
+	items     []*vault.Item
+	report    vault.Report
+	breached  map[string]int
+	favicons  *faviconStore
 
 	lock     *lockScreen
 	main     *mainScreen
@@ -116,6 +117,7 @@ func newUI(home string) *UI {
 		breached: map[string]int{},
 	}
 
+	u.showIcons.Store(u.prefs.Icons)
 	u.applyTheme()
 	u.lock = newLockScreen(u)
 	u.main = newMainScreen(u)
@@ -153,6 +155,7 @@ func loadPrefs(home string) Prefs {
 }
 
 func (u *UI) savePrefs() {
+	u.showIcons.Store(u.prefs.Icons)
 	raw, _ := json.MarshalIndent(u.prefs, "", "  ")
 	os.MkdirAll(u.home, 0o700)
 	os.WriteFile(filepath.Join(u.home, "prefs.json"), raw, 0o600)

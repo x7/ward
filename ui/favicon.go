@@ -34,6 +34,8 @@ const (
 	iconRefresh = 30 * 24 * time.Hour
 	iconRetry   = 24 * time.Hour
 	iconSave    = 2 * time.Second
+
+	iconReplyMax = 500 << 10
 )
 
 type iconFile struct {
@@ -177,6 +179,25 @@ func (f *faviconStore) get(domain string) (paint.ImageOp, bool, bool) {
 	}
 
 	return op, full, ok
+}
+
+func (f *faviconStore) saved(domains []string) map[string][]byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	size := 0
+	ret := map[string][]byte{}
+	for _, domain := range domains {
+		raw := f.raw[domain]
+		if len(raw) == 0 || size+len(raw) > iconReplyMax {
+			continue
+		}
+
+		size += len(raw)
+		ret[domain] = raw
+	}
+
+	return ret
 }
 
 func (f *faviconStore) fetch(domain string, gen int) {
