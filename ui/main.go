@@ -292,6 +292,9 @@ func (m *mainScreen) update(gtx C) {
 
 func (m *mainScreen) layout(gtx C) D {
 	m.update(gtx)
+	if m.u.v == nil {
+		return D{}
+	}
 
 	return layout.Flex{}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {

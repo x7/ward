@@ -190,12 +190,12 @@ func (u *UI) frame(gtx C) {
 	u.handleKeys(gtx)
 	fillRect(gtx, image.Rectangle{Max: gtx.Constraints.Max}, u.th.Bg)
 
-	if u.v == nil {
-		u.lock.layout(gtx)
-	}
-
 	if u.v != nil {
 		u.main.layout(gtx)
+	}
+
+	if u.v == nil {
+		u.lock.layout(gtx)
 	}
 
 	u.layoutModals(gtx)
