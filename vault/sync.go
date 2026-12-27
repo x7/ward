@@ -121,6 +121,7 @@ func (v *Vault) AdoptKey(password string, kdf KDF, wrapped []byte) error {
 	v.key = newKey
 	v.f.KDF = kdf
 	v.f.Key = append([]byte(nil), wrapped...)
+	v.f.Next = nil
 	for _, it := range v.items {
 		if err := v.store(it); err != nil {
 			return err

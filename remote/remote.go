@@ -17,6 +17,15 @@ import (
 
 var ErrSignedOut = errors.New("signed out of the sync server")
 
+type statusError struct {
+	code int
+	msg  string
+}
+
+func (e *statusError) Error() string {
+	return e.msg
+}
+
 type Client struct {
 	Server string
 	Token  string
@@ -67,7 +76,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		var e api.Error
 		json.NewDecoder(resp.Body).Decode(&e)
 
-		return fmt.Errorf("%s", firstOf(e.Error, resp.Status))
+		return &statusError{code: resp.StatusCode, msg: firstOf(e.Error, resp.Status)}
 	}
 
 	return json.NewDecoder(resp.Body).Decode(out)

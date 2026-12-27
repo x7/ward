@@ -28,8 +28,17 @@ type file struct {
 	Format  int       `json:"format"`
 	KDF     KDF       `json:"kdf"`
 	Key     []byte    `json:"key"`
+	Next    *NextKey  `json:"next,omitempty"`
 	Meta    []byte    `json:"meta,omitempty"`
 	Records []*Record `json:"records"`
+}
+
+// NextKey is the vault key wrapped with a new master password that the sync
+// server hasn't confirmed yet. Until it does, either password opens the vault.
+type NextKey struct {
+	KDF   KDF    `json:"kdf"`
+	Key   []byte `json:"key"`
+	Since int64  `json:"since"`
 }
 
 type SyncState struct {
@@ -52,6 +61,7 @@ type Vault struct {
 	items   map[string]*Item
 	records map[string]*Record
 	meta    Meta
+	viaNext bool
 }
 
 func Exists(path string) bool {
@@ -107,25 +117,39 @@ func Unlock(path, password string) (*Vault, error) {
 		return nil, errors.New("vault was made by a newer version of Ward")
 	}
 
-	keys, err := f.KDF.Derive(password)
+	vkey, err := unwrap(f.KDF, f.Key, password)
+	viaNext := err == ErrBadPassword && f.Next != nil
+	if viaNext {
+		vkey, err = unwrap(f.Next.KDF, f.Next.Key, password)
+	}
+
 	if err != nil {
 		return nil, err
 	}
 
-	defer keys.Wipe()
-
-	vkey, err := Open(keys.Enc, f.Key, []byte("ward vault key"))
-	if err != nil {
-		return nil, ErrBadPassword
-	}
-
-	v := &Vault{path: path, f: f, key: vkey}
+	v := &Vault{path: path, f: f, key: vkey, viaNext: viaNext}
 	if err := v.decryptAll(); err != nil {
 		Wipe(vkey)
 		return nil, err
 	}
 
 	return v, nil
+}
+
+func unwrap(kdf KDF, wrapped []byte, password string) ([]byte, error) {
+	keys, err := kdf.Derive(password)
+	if err != nil {
+		return nil, err
+	}
+
+	defer keys.Wipe()
+
+	vkey, err := Open(keys.Enc, wrapped, []byte("ward vault key"))
+	if err != nil {
+		return nil, ErrBadPassword
+	}
+
+	return vkey, nil
 }
 
 func (v *Vault) decryptAll() error {
@@ -413,14 +437,7 @@ func (v *Vault) AddMany(items []*Item) error {
 }
 
 func (v *Vault) CheckPassword(password string) bool {
-	keys, err := v.f.KDF.Derive(password)
-	if err != nil {
-		return false
-	}
-
-	defer keys.Wipe()
-
-	vkey, err := Open(keys.Enc, v.f.Key, []byte("ward vault key"))
+	vkey, err := unwrap(v.KDF(), v.WrappedKey(), password)
 	if err != nil {
 		return false
 	}
@@ -471,8 +488,76 @@ func (v *Vault) SetWrapped(kdf KDF, wrapped []byte) error {
 	v.mergeDisk()
 	v.f.KDF = kdf
 	v.f.Key = wrapped
+	v.f.Next = nil
 
 	return v.save()
+}
+
+// SetNext keeps a new wrapped key next to the current one, so a password change
+// that gets cut off can be finished later.
+func (v *Vault) SetNext(kdf KDF, wrapped []byte) (*NextKey, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	was := v.f.Next
+	next := NextKey{KDF: kdf, Key: wrapped, Since: Now()}
+	v.f.Next = &next
+	if err := v.save(); err != nil {
+		v.f.Next = was
+		return nil, err
+	}
+
+	v.viaNext = false
+	cp := next
+
+	return &cp, nil
+}
+
+func (v *Vault) Next() *NextKey {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	if v.f.Next == nil {
+		return nil
+	}
+
+	n := *v.f.Next
+
+	return &n
+}
+
+// FinishNext makes the new password the only one if it was accepted, and
+// forgets it otherwise. It does nothing if next is no longer the pending key.
+func (v *Vault) FinishNext(next *NextKey, accepted bool) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	if v.key == nil {
+		return ErrLocked
+	}
+
+	if v.f.Next == nil || !bytes.Equal(v.f.Next.Key, next.Key) {
+		return nil
+	}
+
+	v.mergeDisk()
+	if accepted {
+		v.f.KDF = next.KDF
+		v.f.Key = next.Key
+	}
+
+	v.f.Next = nil
+	v.viaNext = false
+
+	return v.save()
+}
+
+// OpenedWithNext reports whether the unconfirmed password opened this vault.
+func (v *Vault) OpenedWithNext() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	return v.viaNext
 }
 
 func (v *Vault) Meta() Meta {

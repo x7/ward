@@ -1,9 +1,12 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"net"
 	"strings"
+	"time"
 
 	"github.com/x7/ward/api"
 	"github.com/x7/ward/vault"
@@ -115,6 +118,10 @@ func Sync(ctx context.Context, v *vault.Vault) error {
 		return nil
 	}
 
+	if err := settlePassword(ctx, v); err != nil {
+		return err
+	}
+
 	c := New(m.Sync.Server, m.Sync.Token)
 	got, err := c.Pull(ctx, m.Sync.Seq)
 	if err != nil {
@@ -160,6 +167,14 @@ func SignOut(ctx context.Context, v *vault.Vault) error {
 }
 
 func ChangePassword(ctx context.Context, v *vault.Vault, oldPw, newPw string) error {
+	if v.Meta().Sync == nil {
+		return v.ChangePassword(oldPw, newPw)
+	}
+
+	if err := settlePassword(ctx, v); err != nil {
+		return err
+	}
+
 	if !v.CheckPassword(oldPw) {
 		return vault.ErrBadPassword
 	}
@@ -171,19 +186,87 @@ func ChangePassword(ctx context.Context, v *vault.Vault, oldPw, newPw string) er
 
 	defer keys.Wipe()
 
-	m := v.Meta()
-	if m.Sync != nil {
-		oldAuth, err := authFor(v.KDF(), oldPw)
-		if err != nil {
-			return err
-		}
-
-		req := api.ChangePassword{OldAuth: oldAuth, Auth: keys.Auth, KDF: kdf, Key: wrapped}
-		var out map[string]bool
-		if err := New(m.Sync.Server, m.Sync.Token).do(ctx, "POST", "/api/password", req, &out); err != nil {
-			return errors.Join(errors.New("the sync server didn't accept the new password"), err)
-		}
+	oldAuth, err := authFor(v.KDF(), oldPw)
+	if err != nil {
+		return err
 	}
 
-	return v.SetWrapped(kdf, wrapped)
+	m := v.Meta()
+	if m.Sync == nil {
+		return vault.ErrLocked
+	}
+
+	// The app can lock or quit before the server answers, so the new key is on
+	// disk before the server hears about it.
+	next, err := v.SetNext(kdf, wrapped)
+	if err != nil {
+		return err
+	}
+
+	req := api.ChangePassword{OldAuth: oldAuth, Auth: keys.Auth, KDF: kdf, Key: wrapped}
+	var out map[string]bool
+	err = New(m.Sync.Server, m.Sync.Token).do(ctx, "POST", "/api/password", req, &out)
+	if err == nil {
+		return finishPassword(v, next, true)
+	}
+
+	if refused(err) {
+		return errors.Join(errors.New("the sync server didn't accept the new password"), err, finishPassword(v, next, false))
+	}
+
+	settlePassword(ctx, v)
+	if bytes.Equal(v.KDF().Salt, kdf.Salt) {
+		return nil
+	}
+
+	return errors.Join(errors.New("couldn't confirm the change with the sync server, so both your old and new password open this vault until it syncs"), err)
+}
+
+// refused reports whether err means the server can't have taken the change:
+// it said no, or the request never got out.
+func refused(err error) bool {
+	var se *statusError
+	var op *net.OpError
+	if errors.As(err, &op) && (op.Op == "dial" || op.Op == "proxyconnect") {
+		return true
+	}
+
+	return errors.Is(err, ErrSignedOut) || errors.As(err, &se) && se.code < 500
+}
+
+// finishPassword leaves a locked vault alone, the next sync settles it.
+func finishPassword(v *vault.Vault, next *vault.NextKey, accepted bool) error {
+	if err := v.FinishNext(next, accepted); err != vault.ErrLocked {
+		return err
+	}
+
+	return nil
+}
+
+// settleAfter is longer than a password change can still be on its way.
+var settleAfter = 2 * time.Minute
+
+// settlePassword asks the server which password the account uses after a change
+// that was cut off. Every password has its own salt, so that tells them apart.
+func settlePassword(ctx context.Context, v *vault.Vault) error {
+	next, m := v.Next(), v.Meta()
+	if next == nil || m.Sync == nil {
+		return nil
+	}
+
+	kdf, err := New(m.Sync.Server, "").prelogin(ctx, m.Sync.Email)
+	if err != nil {
+		return err
+	}
+
+	if bytes.Equal(kdf.Salt, next.KDF.Salt) {
+		return finishPassword(v, next, true)
+	}
+
+	age := time.Duration(vault.Now()-next.Since) * time.Millisecond
+	if age < settleAfter || v.OpenedWithNext() {
+		return nil
+	}
+
+	return finishPassword(v, next, false)
 }
