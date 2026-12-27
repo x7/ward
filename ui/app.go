@@ -49,6 +49,7 @@ type clipState struct {
 
 type syncStatus struct {
 	running bool
+	again   bool
 	err     error
 	queued  *time.Timer
 }
@@ -424,12 +425,18 @@ func (u *UI) queueSync() {
 }
 
 func (u *UI) syncNow() {
-	if u.v == nil || u.sync.running || u.v.Meta().Sync == nil {
+	if u.v == nil || u.v.Meta().Sync == nil {
+		return
+	}
+
+	if u.sync.running {
+		u.sync.again = true
 		return
 	}
 
 	v := u.v
 	u.sync.running = true
+	u.sync.again = false
 	u.async(func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
@@ -442,7 +449,11 @@ func (u *UI) syncNow() {
 			u.reload()
 		}
 
-		if err == remote.ErrSignedOut {
+		if u.sync.again {
+			u.syncNow()
+		}
+
+		if err == remote.ErrSignedOut && !u.sync.running {
 			u.notify(toastWarn, "Signed out of sync", "Sign in again from Settings to keep your devices in sync")
 		}
 	})
