@@ -112,3 +112,106 @@ func TestSyncAgainAfterChangeDuringSync(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedSyncIsRetried(t *testing.T) {
+	defer func(d time.Duration) { syncRetry = d }(syncRetry)
+	syncRetry = 20 * time.Millisecond
+
+	cases := map[string]func(t *testing.T, u *UI, url string){
+		"edit": func(t *testing.T, u *UI, url string) {
+			u.syncNow()
+		},
+		"unlock": func(t *testing.T, u *UI, url string) {
+			u.lockVault()
+			v, err := vault.Unlock(u.vaultPath(), "correct horse")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			u.unlocked(v)
+		},
+		"create account": func(t *testing.T, u *UI, url string) {
+			if err := remote.SignOut(context.Background(), u.v); err != nil {
+				t.Fatal(err)
+			}
+
+			v := u.v
+			u.openSettings("sync")
+			u.settings.runSync(func(ctx context.Context) error {
+				return remote.SignUp(ctx, v, url, "new@example.com", "correct horse")
+			})
+		},
+	}
+
+	for name, start := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			srv, err := server.New(server.Options{DB: filepath.Join(dir, "srv.db"), Signups: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer srv.Close()
+
+			var down atomic.Bool
+			var failed atomic.Int32
+			api := srv.Handler()
+			hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/sync" && down.Load() {
+					failed.Add(1)
+					w.WriteHeader(http.StatusServiceUnavailable)
+
+					return
+				}
+
+				api.ServeHTTP(w, r)
+			}))
+			defer hs.Close()
+
+			u := newUI(filepath.Join(dir, "home"))
+			defer u.stopBridge()
+
+			v, err := vault.Create(u.vaultPath(), "correct horse")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := remote.SignUp(context.Background(), v, hs.URL, "me@example.com", "correct horse"); err != nil {
+				t.Fatal(err)
+			}
+
+			wait := func(done func() bool) bool {
+				for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+					u.runPending()
+					if done() {
+						return true
+					}
+
+					time.Sleep(5 * time.Millisecond)
+				}
+
+				return false
+			}
+
+			u.now = time.Now()
+			u.unlocked(v)
+			if !wait(func() bool { return !u.sync.running }) {
+				t.Fatal("the first sync never finished")
+			}
+
+			it := vault.NewItem(vault.KindLogin)
+			it.Title = "Router"
+			if err := v.Put(it); err != nil {
+				t.Fatal(err)
+			}
+
+			down.Store(true)
+			start(t, u, hs.URL)
+			wait(func() bool { return failed.Load() >= 3 })
+			down.Store(false)
+			if !wait(func() bool { return !u.sync.running && u.sync.err == nil && len(u.v.Dirty()) == 0 }) {
+				t.Fatalf("the change is still only on this device after the server came back (last error: %v)", u.sync.err)
+			}
+		})
+	}
+}

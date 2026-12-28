@@ -51,7 +51,9 @@ type syncStatus struct {
 	running bool
 	again   bool
 	err     error
+	fails   int
 	queued  *time.Timer
+	retry   *time.Timer
 }
 
 type UI struct {
@@ -368,6 +370,7 @@ func (u *UI) unlocked(v *vault.Vault) {
 	u.main.reset()
 	u.reload()
 	u.favicons.load()
+	u.sync.fails = 0
 	u.syncNow()
 }
 
@@ -424,6 +427,25 @@ func (u *UI) queueSync() {
 	})
 }
 
+// syncRetry is the wait after a first failed sync. It doubles with every
+// failure after that, up to 32 times as long.
+var syncRetry = 10 * time.Second
+
+func (u *UI) retrySync() {
+	if u.v == nil || u.v.Meta().Sync == nil {
+		return
+	}
+
+	if u.sync.retry != nil {
+		u.sync.retry.Stop()
+	}
+
+	u.sync.retry = time.AfterFunc(syncRetry<<min(u.sync.fails, 5), func() {
+		u.post(u.syncNow)
+	})
+	u.sync.fails++
+}
+
 func (u *UI) syncNow() {
 	if u.v == nil || u.v.Meta().Sync == nil {
 		return
@@ -432,6 +454,10 @@ func (u *UI) syncNow() {
 	if u.sync.running {
 		u.sync.again = true
 		return
+	}
+
+	if u.sync.retry != nil {
+		u.sync.retry.Stop()
 	}
 
 	v := u.v
@@ -449,12 +475,24 @@ func (u *UI) syncNow() {
 			u.reload()
 		}
 
-		if u.sync.again {
-			u.syncNow()
+		if err == nil {
+			u.sync.fails = 0
 		}
 
-		if err == remote.ErrSignedOut && !u.sync.running {
+		if u.sync.again {
+			u.syncNow()
+			if u.sync.running {
+				return
+			}
+		}
+
+		if err == remote.ErrSignedOut {
 			u.notify(toastWarn, "Signed out of sync", "Sign in again from Settings to keep your devices in sync")
+			return
+		}
+
+		if err != nil {
+			u.retrySync()
 		}
 	})
 }

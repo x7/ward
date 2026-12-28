@@ -196,6 +196,8 @@ func (s *settingsModal) runSync(work func(ctx context.Context) error) {
 		s.syncBusy = false
 		if err != nil {
 			s.syncErr = err.Error()
+			u.retrySync()
+
 			return
 		}
 
