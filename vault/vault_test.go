@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -171,6 +172,36 @@ func TestImportCSVOtherManagers(t *testing.T) {
 
 	if !items[0].Favorite {
 		t.Fatal("lastpass favorite was dropped")
+	}
+}
+
+func TestImportCSVSplitsWebsites(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want []string
+	}{
+		{"", nil},
+		{"https://google.com", []string{"https://google.com"}},
+		{"https://google.com,https://youtube.com", []string{"https://google.com", "https://youtube.com"}},
+		{"plain.com, https://google.com/a", []string{"plain.com", "https://google.com/a"}},
+		{"androidapp://com.app,192.168.1.1:8080", []string{"androidapp://com.app", "192.168.1.1:8080"}},
+		{"https://maps.test/@51.5,-0.12,15z", []string{"https://maps.test/@51.5,-0.12,15z"}},
+	}
+
+	for _, c := range cases {
+		data := fmt.Sprintf("type,name,login_uri,login_username,login_password\nlogin,,%q,me,pw\n", c.raw)
+		items, _, err := Import([]byte(data))
+		if err != nil || len(items) != 1 {
+			t.Fatalf("%q: %v %d", c.raw, err, len(items))
+		}
+
+		if !slices.Equal(items[0].URLs, c.want) {
+			t.Errorf("%q split into %q", c.raw, items[0].URLs)
+		}
+
+		if title := firstNonEmpty(items[0].Domain(), "me"); items[0].Title != title {
+			t.Errorf("%q title = %q", c.raw, items[0].Title)
+		}
 	}
 }
 

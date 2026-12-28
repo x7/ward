@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -327,15 +328,31 @@ func csvItem(row []string, cols map[string]int) *Item {
 	it.Set("username", get("username"))
 	it.Set("password", raw("password"))
 	it.Set("totp", get("totp"))
-	if u := get("url"); u != "" {
-		it.URLs = []string{u}
-	}
-
+	it.URLs = splitURLs(get("url"))
 	if it.Title == "" {
-		it.Title = firstNonEmpty(Host(get("url")), get("username"), "Untitled")
+		it.Title = firstNonEmpty(it.Domain(), get("username"), "Untitled")
 	}
 
 	return it
+}
+
+var urlStart = regexp.MustCompile(`(?i)^([a-z][a-z0-9+.-]*://|([a-z0-9-]+\.)+[a-z]{2,}([/:?#]|$)|(\d{1,3}\.){3}\d{1,3}([/:?#]|$))`)
+
+func splitURLs(raw string) []string {
+	var ret []string
+	for _, part := range strings.Split(raw, ",") {
+		u := strings.TrimSpace(part)
+		if len(ret) > 0 && !urlStart.MatchString(u) {
+			ret[len(ret)-1] += "," + part
+			continue
+		}
+
+		if u != "" {
+			ret = append(ret, u)
+		}
+	}
+
+	return ret
 }
 
 type wardExport struct {
