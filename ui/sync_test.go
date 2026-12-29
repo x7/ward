@@ -215,3 +215,99 @@ func TestFailedSyncIsRetried(t *testing.T) {
 		})
 	}
 }
+
+func TestChangesFromOtherDevicesArrive(t *testing.T) {
+	defer func(d time.Duration) { syncEvery = d }(syncEvery)
+	syncEvery = 20 * time.Millisecond
+
+	ctx := context.Background()
+	cases := map[string]func(t *testing.T, u *UI, v *vault.Vault, url string){
+		"after unlocking": func(t *testing.T, u *UI, v *vault.Vault, url string) {
+			if err := remote.SignUp(ctx, v, url, "me@example.com", "correct horse"); err != nil {
+				t.Fatal(err)
+			}
+
+			u.unlocked(v)
+		},
+		"after creating an account": func(t *testing.T, u *UI, v *vault.Vault, url string) {
+			u.unlocked(v)
+			u.openSettings("sync")
+			u.settings.runSync(func(ctx context.Context) error {
+				return remote.SignUp(ctx, v, url, "me@example.com", "correct horse")
+			})
+		},
+	}
+
+	for name, start := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			srv, err := server.New(server.Options{DB: filepath.Join(dir, "srv.db"), Signups: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer srv.Close()
+
+			hs := httptest.NewServer(srv.Handler())
+			defer hs.Close()
+
+			u := newUI(filepath.Join(dir, "home"))
+			defer u.stopBridge()
+
+			v, err := vault.Create(u.vaultPath(), "correct horse")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			it := vault.NewItem(vault.KindLogin)
+			it.Title = "Router"
+			it.Set("password", "old")
+			if err := v.Put(it); err != nil {
+				t.Fatal(err)
+			}
+
+			wait := func(done func() bool) bool {
+				for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+					u.runPending()
+					if done() {
+						return true
+					}
+
+					time.Sleep(5 * time.Millisecond)
+				}
+
+				return false
+			}
+
+			u.now = time.Now()
+			start(t, u, v, hs.URL)
+			if !wait(func() bool {
+				s := v.Meta().Sync
+				return s != nil && s.LastSync != 0 && !u.sync.running && (u.settings == nil || !u.settings.syncBusy)
+			}) {
+				t.Fatal("the first sync never finished")
+			}
+
+			other, err := remote.SignInNew(ctx, filepath.Join(dir, "other.ward"), hs.URL, "me@example.com", "correct horse")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, pw := range []string{"new", "newer"} {
+				it = other.Get(it.ID)
+				it.Set("password", pw)
+				if err := other.Put(it); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := remote.Sync(ctx, other); err != nil {
+					t.Fatal(err)
+				}
+
+				if !wait(func() bool { return u.items[0].Get("password") == pw }) {
+					t.Fatalf("this device still has password %q, want %q from the other device", u.items[0].Get("password"), pw)
+				}
+			}
+		})
+	}
+}

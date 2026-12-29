@@ -204,6 +204,7 @@ func (s *settingsModal) runSync(work func(ctx context.Context) error) {
 		s.syncPw.Clear()
 		u.sync.err = nil
 		u.reload()
+		u.syncIn(syncEvery)
 	})
 }
 

@@ -53,7 +53,7 @@ type syncStatus struct {
 	err     error
 	fails   int
 	queued  *time.Timer
-	retry   *time.Timer
+	next    *time.Timer
 }
 
 type UI struct {
@@ -427,6 +427,10 @@ func (u *UI) queueSync() {
 	})
 }
 
+// syncEvery is how often an unlocked vault asks the server for changes made on
+// other devices.
+var syncEvery = time.Minute
+
 // syncRetry is the wait after a first failed sync. It doubles with every
 // failure after that, up to 32 times as long.
 var syncRetry = 10 * time.Second
@@ -436,14 +440,18 @@ func (u *UI) retrySync() {
 		return
 	}
 
-	if u.sync.retry != nil {
-		u.sync.retry.Stop()
+	u.syncIn(syncRetry << min(u.sync.fails, 5))
+	u.sync.fails++
+}
+
+func (u *UI) syncIn(d time.Duration) {
+	if u.sync.next != nil {
+		u.sync.next.Stop()
 	}
 
-	u.sync.retry = time.AfterFunc(syncRetry<<min(u.sync.fails, 5), func() {
+	u.sync.next = time.AfterFunc(d, func() {
 		u.post(u.syncNow)
 	})
-	u.sync.fails++
 }
 
 func (u *UI) syncNow() {
@@ -456,8 +464,8 @@ func (u *UI) syncNow() {
 		return
 	}
 
-	if u.sync.retry != nil {
-		u.sync.retry.Stop()
+	if u.sync.next != nil {
+		u.sync.next.Stop()
 	}
 
 	v := u.v
@@ -493,7 +501,10 @@ func (u *UI) syncNow() {
 
 		if err != nil {
 			u.retrySync()
+			return
 		}
+
+		u.syncIn(syncEvery)
 	})
 }
 
