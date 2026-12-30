@@ -26,7 +26,7 @@ func (u *UI) stopBridge() {
 
 func (u *UI) handleBridge(req bridge.Request) bridge.Reply {
 	v := u.live.Load()
-	if v == nil {
+	if v == nil || u.idle.expired(time.Now()) {
 		return bridge.Reply{Error: "locked"}
 	}
 

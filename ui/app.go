@@ -58,6 +58,7 @@ type syncStatus struct {
 
 type UI struct {
 	w     *app.Window
+	ops   op.Ops
 	th    *Theme
 	sh    *text.Shaper
 	icons *iconCache
@@ -84,16 +85,18 @@ type UI struct {
 	mu      sync.Mutex
 	pending []func()
 
-	now        time.Time
-	lastActive time.Time
-	activity   int
-	clip       clipState
-	sync       syncStatus
+	now      time.Time
+	idle     idleClock
+	activity int
+	clip     clipState
+	sync     syncStatus
 }
 
 func Run(home string) error {
-	u := newUI(home)
-	var ops op.Ops
+	return newUI(home).run()
+}
+
+func (u *UI) run() error {
 	for {
 		switch e := u.w.Event().(type) {
 		case app.DestroyEvent:
@@ -101,12 +104,20 @@ func Run(home string) error {
 			u.stopBridge()
 
 			return e.Err
-		case app.FrameEvent:
-			gtx := app.NewContext(&ops, e)
-			u.runPending()
-			u.frame(gtx)
-			e.Frame(gtx.Ops)
+		default:
+			u.handle(e)
 		}
+	}
+}
+
+func (u *UI) handle(e event.Event) {
+	u.checkAutoLock()
+
+	if e, ok := e.(app.FrameEvent); ok {
+		gtx := app.NewContext(&u.ops, e)
+		u.runPending()
+		u.frame(gtx)
+		e.Frame(gtx.Ops)
 	}
 }
 
@@ -121,6 +132,7 @@ func newUI(home string) *UI {
 	}
 
 	u.showIcons.Store(u.prefs.Icons)
+	u.idle.limit.Store(int64(u.prefs.AutoLock))
 	u.applyTheme()
 	u.lock = newLockScreen(u)
 	u.main = newMainScreen(u)
@@ -159,6 +171,7 @@ func loadPrefs(home string) Prefs {
 
 func (u *UI) savePrefs() {
 	u.showIcons.Store(u.prefs.Icons)
+	u.idle.limit.Store(int64(u.prefs.AutoLock))
 	raw, _ := json.MarshalIndent(u.prefs, "", "  ")
 	os.MkdirAll(u.home, 0o700)
 	os.WriteFile(filepath.Join(u.home, "prefs.json"), raw, 0o600)
@@ -208,7 +221,6 @@ func (u *UI) frame(gtx C) {
 	u.layoutToasts(gtx)
 	u.trackActivity(gtx)
 	u.handleClipboard(gtx)
-	u.checkAutoLock(gtx)
 }
 
 func (u *UI) layoutModals(gtx C) {
@@ -293,24 +305,62 @@ func (u *UI) trackActivity(gtx C) {
 			return
 		}
 
-		u.lastActive = u.now
+		u.idle.touch(u.now)
 	}
 }
 
-func (u *UI) checkAutoLock(gtx C) {
-	if u.v == nil || u.prefs.AutoLock <= 0 {
+// idleClock knows how long ago someone last touched Ward. The browser asks it
+// too, from outside the window's goroutine.
+type idleClock struct {
+	touched atomic.Pointer[time.Time]
+	limit   atomic.Int64
+}
+
+func (c *idleClock) touch(now time.Time) {
+	c.touched.Store(&now)
+}
+
+func (c *idleClock) expired(now time.Time) bool {
+	last, limit := c.touched.Load(), c.limit.Load()
+	if last == nil || limit <= 0 {
+		return false
+	}
+
+	// The monotonic clock stops while a Linux or Mac computer sleeps, and the
+	// wall clock can be set back, so the longer of the two counts.
+	idle := max(now.Sub(*last), now.Round(0).Sub(last.Round(0)))
+
+	return idle >= time.Duration(limit)*time.Minute
+}
+
+// checkAutoLock runs before an event is handled, so that the first touch after
+// a long break can't keep the vault open.
+func (u *UI) checkAutoLock() {
+	if u.v == nil || !u.idle.expired(time.Now()) {
 		return
 	}
 
-	deadline := u.lastActive.Add(time.Duration(u.prefs.AutoLock) * time.Minute)
-	if u.now.After(deadline) {
-		u.lockVault()
-		u.notify(toastInfo, "Vault locked", "Locked after being idle")
+	u.lockVault()
+	u.notify(toastInfo, "Vault locked", "Locked after being idle")
+}
 
-		return
-	}
+// idleCheckEvery is how often an unlocked vault looks at the idle clock.
+const idleCheckEvery = time.Second
 
-	gtx.Execute(op.InvalidateCmd{At: deadline})
+// watchIdle wakes the window up once v has been idle for too long. A minimized
+// window isn't drawn, so it can't rely on frames for that.
+func (u *UI) watchIdle(v *vault.Vault) {
+	time.AfterFunc(idleCheckEvery, func() {
+		if u.live.Load() != v {
+			return
+		}
+
+		if u.idle.expired(time.Now()) {
+			u.w.Invalidate()
+		}
+
+		u.watchIdle(v)
+	})
 }
 
 func (u *UI) copyText(gtx C, title, value string, secret bool) {
@@ -365,8 +415,9 @@ func (u *UI) clearClipIfOurs(gtx C, de transfer.DataEvent) {
 
 func (u *UI) unlocked(v *vault.Vault) {
 	u.v = v
+	u.idle.touch(time.Now())
 	u.live.Store(v)
-	u.lastActive = u.now
+	u.watchIdle(v)
 	u.main.reset()
 	u.reload()
 	u.favicons.load()
