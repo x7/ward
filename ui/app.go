@@ -373,6 +373,7 @@ func (u *UI) copyText(gtx C, title, value string, secret bool) {
 	u.clip.value = value
 	secs := u.prefs.ClipClear
 	time.AfterFunc(time.Duration(secs)*time.Second, func() {
+		clearClipboard(value)
 		u.post(func() {
 			u.clip.check = true
 		})
