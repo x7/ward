@@ -76,3 +76,38 @@ func TestCopiedPasswordClearsWithoutDrawing(t *testing.T) {
 		})
 	}
 }
+
+func TestQuittingClearsCopiedPassword(t *testing.T) {
+	before := readClipboard(t)
+	defer writeClipboard(t, before)
+
+	cases := map[string]struct {
+		copied    string
+		clipClear int
+		held      string
+		want      string
+	}{
+		"still the password":   {"pässwörd 🔑", 30, "pässwörd 🔑", ""},
+		"something else since": {"pässwörd 🔑", 30, "shopping list", "shopping list"},
+		"never clear":          {"pässwörd 🔑", 0, "pässwörd 🔑", "pässwörd 🔑"},
+		"nothing copied":       {"", 30, "shopping list", "shopping list"},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			u := newUI(t.TempDir())
+			u.prefs.ClipClear = c.clipClear
+			if c.copied != "" {
+				var ops op.Ops
+				var router gioinput.Router
+				u.copyText(layout.Context{Ops: &ops, Source: router.Source()}, "Password copied", c.copied, true)
+			}
+
+			writeClipboard(t, c.held)
+			u.quit()
+			if got := readClipboard(t); got != c.want {
+				t.Errorf("the clipboard holds %q, want %q", got, c.want)
+			}
+		})
+	}
+}

@@ -100,13 +100,22 @@ func (u *UI) run() error {
 	for {
 		switch e := u.w.Event().(type) {
 		case app.DestroyEvent:
-			u.lockVault()
-			u.stopBridge()
+			u.quit()
 
 			return e.Err
 		default:
 			u.handle(e)
 		}
+	}
+}
+
+// quit runs once the window is gone. Nothing is drawn after that, and the timer
+// of a copied password won't get to run.
+func (u *UI) quit() {
+	u.lockVault()
+	u.stopBridge()
+	if u.clip.value != "" {
+		clearClipboard(u.clip.value)
 	}
 }
 
